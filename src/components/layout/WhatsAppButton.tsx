@@ -23,7 +23,7 @@ export default function WhatsAppButton() {
       rel="noopener noreferrer"
       aria-label="Contact us on WhatsApp"
       title="Contact us on WhatsApp"
-      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-left))] z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#128C4B] text-white shadow-lg transition-colors hover:bg-[#0e713d] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
+      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#128C4B] text-white shadow-lg transition-colors hover:bg-[#0e713d] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
     >
       <svg
         viewBox="0 0 24 24"
