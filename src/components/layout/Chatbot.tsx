@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import axios from "axios";
+import { api } from "../../lib/axios";
 import { useLocation } from "react-router-dom";
 
 type Language = "en" | "ar";
 
 type Message = {
-  id: number;
+  id: string;
   role: "user" | "assistant";
   text: string;
 };
@@ -18,7 +20,10 @@ const content = {
     welcome: "Hi! How can I help you today?",
     placeholder: "Type your question...",
     send: "Send",
-    preview: "The AI connection will be added in the next steps.",
+    loading: "Thinking...",
+    error: "Sorry, the connection failed. Please try again.",
+    rateLimit: "Too many requests. Please wait a moment and try again.",
+    retry: "Try again",
     questions: [
       "What networking equipment do you offer?",
       "How can I register my business?",
@@ -34,7 +39,10 @@ const content = {
     welcome: "أهلًا بك! كيف أقدر أساعدك اليوم؟",
     placeholder: "اكتب سؤالك...",
     send: "إرسال",
-    preview: "سنضيف اتصال الذكاء الاصطناعي في الخطوات القادمة.",
+    loading: "جارٍ التفكير...",
+    error: "عذرًا، تعذر الاتصال. حاول مرة أخرى.",
+    rateLimit: "أرسلت طلبات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.",
+    retry: "إعادة المحاولة",
     questions: [
       "ما أنواع معدات الشبكات المتوفرة؟",
       "كيف أسجل حسابًا لنشاطي التجاري؟",
@@ -52,7 +60,10 @@ const content = {
     welcome: string;
     placeholder: string;
     send: string;
-    preview: string;
+    loading: string;
+    error: string;
+    rateLimit: string;
+    retry: string;
     questions: string[];
   }
 >;
@@ -63,26 +74,78 @@ export default function Chatbot() {
   const [language, setLanguage] = useState<Language>("en");
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<"connection" | "rateLimit" | null>(null);
+  const [failedMessage, setFailedMessage] = useState<string | null>(null);
+  const requestInProgress = useRef(false);
 
   const text = content[language];
   const isCheckoutPage =
     pathname === "/checkout" || pathname.startsWith("/checkout/");
 
+  async function requestReply(message: string) {
+    if (requestInProgress.current) return;
+
+    requestInProgress.current = true;
+    setIsLoading(true);
+    setError(null);
+    setFailedMessage(null);
+
+    try {
+      const response = await api.post<{ reply: string }>(
+        "/chat",
+        { message },
+        { timeout: 25000 },
+      );
+
+      if (
+        typeof response.data.reply !== "string" ||
+        !response.data.reply.trim()
+      ) {
+        throw new Error("Invalid chat response");
+      }
+
+      setMessages((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          text: response.data.reply,
+        },
+      ]);
+    } catch (requestError) {
+      const isRateLimited =
+        axios.isAxiosError(requestError) &&
+        requestError.response?.status === 429;
+
+      setError(isRateLimited ? "rateLimit" : "connection");
+      setFailedMessage(message);
+    } finally {
+      requestInProgress.current = false;
+      setIsLoading(false);
+    }
+  }
+
   function sendMessage(value: string) {
     const message = value.trim();
 
-    if (!message) return;
+    if (!message || requestInProgress.current) return;
 
     setMessages((current) => [
       ...current,
-      { id: Date.now(), role: "user", text: message },
+      { id: crypto.randomUUID(), role: "user", text: message },
     ]);
     setInput("");
+    void requestReply(message);
   }
 
   function startNewConversation() {
+    if (requestInProgress.current) return;
+
     setMessages([]);
     setInput("");
+    setError(null);
+    setFailedMessage(null);
   }
 
   if (isCheckoutPage) return null;
@@ -101,7 +164,8 @@ export default function Chatbot() {
               <button
                 type="button"
                 onClick={startNewConversation}
-                className="text-xs text-slate-300 underline hover:text-white"
+                className="text-xs text-slate-300 underline hover:text-white disabled:opacity-50"
+                disabled={isLoading}
               >
                 {text.newChat}
               </button>
@@ -146,6 +210,7 @@ export default function Chatbot() {
                     type="button"
                     onClick={() => sendMessage(question)}
                     className="rounded-full border border-blue-200 bg-white px-3 py-2 text-start text-xs text-blue-700 hover:bg-blue-50"
+                    disabled={isLoading}
                   >
                     {question}
                   </button>
@@ -157,14 +222,35 @@ export default function Chatbot() {
               <p
                 key={message.id}
                 dir="auto"
-                className="ms-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-blue-600 px-4 py-2 text-sm text-white"
+                className={
+                  message.role === "user"
+                    ? "ms-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-blue-600 px-4 py-2 text-sm text-white"
+                    : "w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-white px-4 py-2 text-sm text-slate-800 shadow-sm"
+                }
               >
                 {message.text}
               </p>
             ))}
 
-            {messages.length > 0 && (
-              <p className="text-xs text-slate-500">{text.preview}</p>
+            {isLoading && (
+              <p className="text-sm text-slate-500">{text.loading}</p>
+            )}
+
+            {error && (
+              <div className="space-y-2 text-sm text-red-700" role="alert">
+                <p>{error === "rateLimit" ? text.rateLimit : text.error}</p>
+
+                {failedMessage && (
+                  <button
+                    type="button"
+                    onClick={() => void requestReply(failedMessage)}
+                    disabled={isLoading}
+                    className="font-medium underline disabled:opacity-50"
+                  >
+                    {text.retry}
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -182,11 +268,12 @@ export default function Chatbot() {
               aria-label={text.placeholder}
               placeholder={text.placeholder}
               dir="auto"
+              disabled={isLoading || !!failedMessage}
               className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-base outline-none focus:border-blue-600"
             />
             <button
               type="submit"
-              disabled={!input.trim()}
+              disabled={isLoading || !!failedMessage || !input.trim()}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {text.send}
